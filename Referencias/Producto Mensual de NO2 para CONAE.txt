@@ -1,0 +1,87 @@
+// Producto Mensual de NO2 para CONAE, a partir de Sentinel-5p/ESA
+// Fernanda García
+// Creado: abril 2020
+
+// Pruebas:
+
+// ctrl + } comenta!!!
+
+var collection = ee.ImageCollection('COPERNICUS/S5P/OFFL/L3_NO2') //QA>50
+  .filterDate('2026-08-01', '2026-08-31')
+
+// var arglim = ee.FeatureCollection(arg).style({fillcolor: '00000000'});
+
+//NO2 trop col density
+var S5p_NO2_trop = collection
+  .select('tropospheric_NO2_column_number_density')
+
+print('S5p_NO2_trop',S5p_NO2_trop);
+
+// Funcion: media a partir de los valores mayores o iguales a cero
+var gte0 = function(image) {
+  var positivo = image.gte(0).multiply(image);
+  return positivo
+};
+
+// Funcion: máscara para obtener los píxeles con datos, se usa para el n
+var mask = function(image) {
+  var maski = image.gte(0); // individual
+  return maski
+}; // porqué en el producto después tengo algunos valores con datos n=-9999 y otros con n=0?
+
+var NO2TropMicroClip_mean = ee.Image(S5p_NO2_trop.map(gte0).mean()
+    .multiply(1e10)).round().divide(1e4).clip(Sudamerica); // paso a micromol
+var NO2TropMicroClipUnmasked_mean = NO2TropMicroClip_mean.unmask(ee.Image.constant(-9999)); // cambio nan por -9999
+
+var NO2TropMicroClip_median = ee.Image(S5p_NO2_trop.map(gte0).median()
+    .multiply(1e10)).round().divide(1e4).clip(Sudamerica); // paso a micromol
+var NO2TropMicroClipUnmasked_median = NO2TropMicroClip_median.unmask(ee.Image.constant(-9999)); // cambio nan por -9999
+
+var NO2TropMicroClip_stdDev = S5p_NO2_trop.map(gte0).reduce(ee.Reducer.stdDev())
+    .multiply(1e10).round().divide(1e4).clip(Sudamerica);
+var NO2TropMicroClipUnmasked_stdDev = NO2TropMicroClip_stdDev.unmask(ee.Image.constant(-9999)); // cambio nan por -9999
+
+var NO2TropClip_n = ee.Image(S5p_NO2_trop.map(mask).sum()).clip(Sudamerica);
+var NO2TropClipUnmasked_n = NO2TropClip_n.unmask(ee.Image.constant(-9999)); // cambio nan por -9999
+
+// // Map the function over the collection and display the result.
+// print(collection.map(addTime));
+
+// print('media',NO2TropMicroClip_pre);
+// print('n',NO2TropClip_n);
+// console.log(typeof NO2TropData_micro_pre);
+
+// // Mapeo
+// Map.addLayer(arg)
+Map.addLayer(NO2TropMicroClipUnmasked_mean,{max:50,min:0,palette:['black','blue','purple','cyan','green','yellow','red']},
+  'NO2 Trop mean');
+Map.addLayer(NO2TropMicroClipUnmasked_median,{max:50,min:0,palette:['black','blue','purple','cyan','green','yellow','red']},
+  'NO2 Trop median');
+Map.addLayer(NO2TropMicroClipUnmasked_stdDev,{max:50,min:0,palette:['black','blue','purple','cyan','green','yellow','red']},
+  'NO2 Trop stdDev');
+Map.addLayer(NO2TropClipUnmasked_n,{max:30,min:0,palette:['black','blue','purple','cyan','green','yellow','red']},
+  'NO2 n');
+Map.centerObject(Argentina)
+
+// Stacking:
+// var NO2_total = NO2TropMicroClip.toDouble().rename('NO2_mean')
+//   .addBands(NO2TropMicroClip_stdDev.toDouble().rename('NO2_stdDev'))
+//   .addBands(NO2TropClip_n.toDouble().rename('NO2_n'));
+
+// Este es el modo que quiere CONAE, en float32:
+var NO2_total_float = NO2TropMicroClipUnmasked_mean.float().rename('NO2_mean')
+  .addBands(NO2TropMicroClipUnmasked_median.float().rename('NO2_median'))
+  .addBands(NO2TropMicroClipUnmasked_stdDev.float().rename('NO2_stdDev'))
+  .addBands(NO2TropClipUnmasked_n.float().rename('NO2_n'));
+  
+print('NO2_total',NO2_total_float);
+
+Export.image.toDrive({
+  image: NO2_total_float,
+  description: 'CONAE_PRD_SEN5P_TROPOMI_NO2m_20260801_20260831_v002',
+  // description: 'CONAE_PRD_SEN5P_TROPOMI_NO2m_20200201_20200229_v002',
+  // description: 'CONAE_PRD_SEN5P_TROPOMI_NO2s_20200217_20200319_v002',
+  scale: 1100, // lo activo porque aunque hay pequeñas diferencias, disminuye muuucho el tamaño. tengo que revisar bien qué hace eso.
+  region: Sudamerica});
+  
+/*
